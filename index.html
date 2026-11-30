@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#090d18">
+<title>CHAT BY DNPS</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#090d18;color:white;
+ font-family:Arial,sans-serif;
+}
+header{
+ background:#111a2b;padding:18px;
+ display:flex;justify-content:space-between;
+ align-items:center;border-bottom:1px solid #26334b;
+}
+.logo{font-size:21px;font-weight:bold;color:#55c7ff}
+main{max-width:650px;margin:auto;padding:18px}
+.card{
+ background:#111a2b;padding:20px;border-radius:16px;
+ margin-top:20px;border:1px solid #26334b;
+}
+input,button{
+ width:100%;padding:14px;margin:7px 0;
+ border-radius:9px;border:1px solid #34425b;
+ font-size:15px;
+}
+input{background:#091222;color:white}
+button{
+ background:#168bdb;color:white;border:0;
+ font-weight:bold;cursor:pointer;
+}
+.google{background:#fff;color:#222}
+.secondary{background:#27364e}
+.hidden{display:none!important}
+#chatArea{margin-top:15px}
+#messages{
+ height:300px;overflow-y:auto;
+ background:#091222;border-radius:12px;padding:12px;
+}
+.msg{
+ background:#203550;padding:10px 13px;
+ border-radius:12px;margin:8px 0;
+ max-width:85%;overflow-wrap:anywhere;
+}
+.mine{background:#087fc3;margin-left:auto}
+.small{font-size:12px;color:#aab9cc}
+.userrow{
+ padding:13px;background:#1a2940;
+ margin:7px 0;border-radius:9px;cursor:pointer;
+}
+#status{color:#75d9a5;font-size:13px}
+</style>
+</head>
+
+<body>
+
+<header>
+ <div class="logo">✦ CHAT BY DNPS</div>
+ <button id="logout" class="secondary hidden"
+ style="width:auto">Logout</button>
+</header>
+
+<main>
+
+<div id="auth" class="card">
+ <h2>Welcome to DNPS</h2>
+ <p class="small">Login or create your account</p>
+
+ <input id="email" type="email" placeholder="Email address">
+ <input id="password" type="password" placeholder="Password">
+
+ <button id="login">Login</button>
+ <button id="signup" class="secondary">Create Account</button>
+ <button id="google" class="google">Continue with Google</button>
+
+ <p id="authStatus"></p>
+</div>
+
+<div id="app" class="hidden">
+ <div class="card">
+  <h3 id="welcome">Welcome</h3>
+  <p class="small">Your account is ready.</p>
+ </div>
+
+ <div class="card">
+  <h3>Find People</h3>
+  <input id="findEmail" type="email"
+  placeholder="Enter friend's registered email">
+  <button id="findUser">Search User</button>
+  <div id="searchResult"></div>
+ </div>
+
+ <div class="card">
+  <h3>Your Chats</h3>
+  <div id="chatList">Loading chats...</div>
+ </div>
+
+ <div id="chatArea" class="card hidden">
+  <h3 id="chatTitle">Conversation</h3>
+  <div id="messages"></div>
+  <input id="messageInput" placeholder="Write a message...">
+  <button id="send">Send Message</button>
+  <button id="closeChat" class="secondary">Close Chat</button>
+ </div>
+</div>
+
+<p id="status"></p>
+
+</main>
+
+<script type="module">
+import {initializeApp}
+from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+
+import {
+ getAuth,onAuthStateChanged,
+ createUserWithEmailAndPassword,
+ signInWithEmailAndPassword,
+ GoogleAuthProvider,signInWithRedirect,
+ getRedirectResult,signOut
+} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+
+import {
+ getFirestore,doc,setDoc,getDoc,
+ collection,query,where,onSnapshot,
+ getDocs,addDoc,serverTimestamp,
+ orderBy
+} from "https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js";
+
+const firebaseConfig={
+ apiKey:"AIzaSyDvWkSMsA-ZXnZg4Kgrr4rxxkl219jVXN8",
+ authDomain:"chat-by-dnps.firebaseapp.com",
+ projectId:"chat-by-dnps",
+ storageBucket:"chat-by-dnps.firebasestorage.app",
+ messagingSenderId:"259420405437",
+ appId:"1:259420405437:web:b49202315802a0ccd641d4"
+};
+
+const app=initializeApp(firebaseConfig);
+const auth=getAuth(app);
+const db=getFirestore(app);
+const googleProvider=new GoogleAuthProvider();
+
+let currentUser=null;
+let activeChat=null;
+let stopMessages=null;
+let stopChats=null;
+
+const $=id=>document.getElementById(id);
+
+function status(message){
+ $("status").textContent=message;
+}
+
+async function saveUser(user){
+ await setDoc(doc(db,"users",user.uid),{
+  uid:user.uid,
+  email:user.email,
+  displayName:user.displayName||user.email.split("@")[0],
+  updatedAt:serverTimestamp()
+ },{merge:true});
+}
+
+$("signup").onclick=async()=>{
+ try{
+  const email=$("email").value.trim();
+  const password=$("password").value;
+  if(!email||password.length<6)
+   throw Error("Enter email and password (minimum 6 characters).");
+
+  const result=await createUserWithEmailAndPassword(auth,email,password);
+  await saveUser(result.user);
+ }catch(e){
+  $("authStatus").textContent=e.message;
+ }
+};
+
+$("login").onclick=async()=>{
+ try{
+  await signInWithEmailAndPassword(
+   auth,$("email").value.trim(),$("password").value
+  );
+ }catch(e){
+  $("authStatus").textContent=e.message;
+ }
+};
+
+$("google").onclick=async()=>{
+ try{
+  await signInWithRedirect(auth,googleProvider);
+ }catch(e){
+  $("authStatus").textContent=e.message;
+ }
+};
+
+getRedirectResult(auth).catch(e=>{
+ $("authStatus").textContent=e.message;
+});
+
+onAuthStateChanged(auth,async user=>{
+ if(user){
+  currentUser=user;
+  try{
+   await saveUser(user);
+   $("auth").classList.add("hidden");
+   $("app").classList.remove("hidden");
+   $("logout").classList.remove("hidden");
+   $("welcome").textContent="Hello, "+(user.displayName||user.email);
+   loadChats();
+  }catch(e){status(e.message)}
+ }else{
+  currentUser=null;
+  $("auth").classList.remove("hidden");
+  $("app").classList.add("hidden");
+  $("logout").classList.add("hidden");
+  if(stopChats)stopChats();
+  closeChat();
+ }
+});
+
+$("logout").onclick=()=>signOut(auth);
+
+$("findUser").onclick=async()=>{
+ try{
+  const email=$("findEmail").value.trim().toLowerCase();
+  if(!email)throw Error("Enter an email.");
+
+  const q=query(collection(db,"users"),where("email","==",email));
+  const result=await getDocs(q);
+  $("searchResult").innerHTML="";
+
+  let found=null;
+  result.forEach(d=>{
+   if(d.id!==currentUser.uid)found=d;
+  });
+
+  if(!found){
+   $("searchResult").textContent="User not found.";
+   return;
+  }
+
+  const data=found.data();
+  const div=document.createElement("div");
+  div.className="userrow";
+  div.textContent=(data.displayName||data.email)+" — Start Chat";
+  div.onclick=()=>startChat(found.id,data);
+  $("searchResult").appendChild(div);
+
+ }catch(e){status(e.message)}
+};
+
+async function startChat(otherId,other){
+ try{
+  const members=[currentUser.uid,otherId].sort();
+  const chatId=members.join("_");
+  const ref=doc(db,"chats",chatId);
+  const existing=await getDoc(ref);
+
+  if(!existing.exists()){
+   await setDoc(ref,{
+    members,
+    createdAt:serverTimestamp(),
+    updatedAt:serverTimestamp()
+   });
+  }else{
+   await setDoc(ref,{updatedAt:serverTimestamp()},{merge:true});
+  }
+
+  openChat(chatId,other.displayName||other.email);
+ }catch(e){status(e.message)}
+}
+
+function loadChats(){
+ if(stopChats)stopChats();
+
+ const q=query(
+  collection(db,"chats"),
+  where("members","array-contains",currentUser.uid)
+ );
+
+ stopChats=onSnapshot(q,snapshot=>{
+  const list=$("chatList");
+  list.innerHTML="";
+
+  if(snapshot.empty){
+   list.textContent="No chats yet. Search for a friend above.";
+   return;
+  }
+
+  snapshot.forEach(d=>{
+   const members=d.data().members;
+   const otherId=members.find(id=>id!==currentUser.uid);
+   const div=document.createElement("div");
+   div.className="userrow";
+   div.textContent="Chat with "+otherId;
+   div.onclick=async()=>{
+    const userDoc=await getDoc(doc(db,"users",otherId));
+    const data=userDoc.exists()?userDoc.data():{};
+    openChat(d.id,data.displayName||data.email||"Friend");
+   };
+   list.appendChild(div);
+  });
+ },e=>status(e.message));
+}
+
+function openChat(chatId,name){
+ activeChat=chatId;
+ $("chatTitle").textContent=name;
+ $("chatArea").classList.remove("hidden");
+ $("messages").innerHTML="";
+
+ if(stopMessages)stopMessages();
+
+ const q=query(
+  collection(db,"chats",chatId,"messages"),
+  orderBy("createdAt","asc")
+ );
+
+ stopMessages=onSnapshot(q,snapshot=>{
+  const box=$("messages");
+  box.innerHTML="";
+
+  snapshot.forEach(d=>{
+   const data=d.data();
+   const div=document.createElement("div");
+   div.className="msg "+(
+    data.senderId===currentUser.uid?"mine":""
+   );
+   div.textContent=data.text;
+   box.appendChild(div);
+  });
+
+  box.scrollTop=box.scrollHeight;
+ },e=>status(e.message));
+}
+
+function closeChat(){
+ if(stopMessages)stopMessages();
+ stopMessages=null;
+ activeChat=null;
+ $("chatArea").classList.add("hidden");
+}
+
+$("closeChat").onclick=closeChat;
+
+$("send").onclick=async()=>{
+ try{
+  const text=$("messageInput").value.trim();
+  if(!text||!activeChat)return;
+  if(text.length>2000)throw Error("Message is too long.");
+
+  await addDoc(
+   collection(db,"chats",activeChat,"messages"),
+   {
+    senderId:currentUser.uid,
+    text,
+    createdAt:serverTimestamp()
+   }
+  );
+
+  $("messageInput").value="";
+ }catch(e){status(e.message)}
+};
+
+$("messageInput").addEventListener("keydown",e=>{
+ if(e.key==="Enter")$("send").click();
+});
+
+</script>
+</body>
+    </html>
